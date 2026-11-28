@@ -4,7 +4,7 @@
 
 class Config_MedicalPretrain:
 
-    data_path = "/scratch/xl5874/TransUNet/data/MEDICAL_SAM_PRETRAIN_SAMUS/"
+    data_path = "./data/MEDICAL_SAM_PRETRAIN_SAMUS/"
 
     save_path = "./checkpoints/MedicalPretrain/"
     result_path = "./result/MedicalPretrain/"
@@ -84,7 +84,7 @@ class Config_AllBreast:
 
 class Config_US30K:
 
-    data_path = "/scratch/xl5874/US30K/US30K/"
+    data_path = "./data/US30K/"
 
     save_path = "./checkpoints/US30K/"
     result_path = "./result/US30K/"

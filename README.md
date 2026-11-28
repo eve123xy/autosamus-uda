@@ -1,143 +1,116 @@
-# SAMUS
-This repo is the official implementation for:\
-[SAMUS: Adapting Segment Anything Model for Clinically-Friendly and Generalizable Ultrasound Image Segmentation.](https://arxiv.org/pdf/2309.06824.pdf)\
-(The details of our SAMUS can be found in the models directory in this repo or in the paper.)
+# AutoSAMUS UDA
 
-## Highlights
-🏆 Low GPU requirements. (one 3090ti with 24G GPU memory is enough)\
-🏆 Large ultrasound dataset. (about 30K images and 69K masks covering 6 categories)\
-🏆 Excellent performance, especially in generalization ability.\
-✨ We have released the pre-trained model in [SAMUS](https://drive.google.com/file/d/1nQjMAvbPeolNpCxQyU_HTiOiB5704pkH/view?usp=sharing).\
-✨ We have released the preprocessed dataset in [US30K](https://drive.google.com/file/d/13MUXQIyCXqNscIKTLRIEHKtpak6MJby_/view?usp=sharing).
+> Unsupervised domain adaptation for **breast ultrasound segmentation**, combining a TransUNet student, an EMA teacher, and a prompt free Segment Anything model (AutoSAMUS) as a pseudo label source.
+
+![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.0-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
+![Task](https://img.shields.io/badge/Task-Medical%20Image%20Segmentation-0A9EDC?style=flat-square)
+![Domain](https://img.shields.io/badge/Domain-Breast%20Ultrasound-ff69b4?style=flat-square)
+
+## Overview
+
+Segmentation models trained on one ultrasound dataset often fail on another because scanners, hospitals and imaging settings differ. This repo adapts a model trained on a **labeled source dataset** to an **unlabeled target dataset** without any target labels.
+
+The training loop in `train.py` brings together several ideas:
+
+| Component | What it does | Key flags |
+| :--- | :--- | :--- |
+| **Mean teacher** | An EMA copy of the student gives stable predictions on target images | `--ema_momentum` |
+| **AutoSAMUS pseudo labels** | A prompt free SAM model for ultrasound produces confidence filtered masks on target images | `--pseudo_autosamus_enable`, `--autosamus_ckpt`, `--pseudo_conf_thr` |
+| **Fourier Domain Adaptation** | Swaps low frequency amplitude between source and target so source images look like target images | `--enable_fda`, `--fda_band_high`, `--fda_prob` |
+| **Frequency noise augmentation** | Randomly perturbs mid and high frequency bands to improve robustness | `--enable_freq_noise`, `--freq_noise_std` |
+| **DLaST module** | Disentangles anatomy (content) from style, with spatial and frequency views fused by cross attention | `--enable_dlast`, `--dlast_content_dim`, `--dlast_style_dim` |
+| **Signed distance head** | A dual task head that regresses a signed distance map for sharper boundaries | `--lambda_sdf` |
+| **Adversarial alignment** | Gradient reversal with image level and output level discriminators | `--lambda_adv_img`, `--lambda_adv_out` |
+| **Edge and reconstruction losses** | Sobel edge alignment and an image reconstruction head | `--lambda_edge`, `--lambda_rec` |
+
+## Datasets
+
+Experiments use five public breast ultrasound datasets: **BUSI, BUSBRA, BUS, BUS_UC, BUS_UCLM**. Please download them from their original sources and follow each dataset's license.
+
+Each domain folder passed to `--source_root` or `--target_root` should look like this:
+
+```
+<domain_root>/
+├── images/          # ultrasound images
+├── masks/           # binary masks (only needed for the source domain and evaluation)
+└── lists/
+    ├── train.txt    # one image file name per line
+    └── val.txt
+```
 
 ## Installation
-Following [Segment Anything](https://github.com/facebookresearch/segment-anything), `python=3.8.16`, `pytorch=1.8.0`, and `torchvision=0.9.0` are used in SAMUS.
 
-1. Clone the repository.
-    ```
-    git clone https://github.com/xianlin7/SAMUS.git
-    cd SAMUS
-    ```
-2. Create a virtual environment for SAMUS and activate the environment.
-    ```
-    conda create -n SAMUS python=3.8
-    conda activate SAMUS
-    ```
-3. Install Pytorch and TorchVision.
-   (you can follow the instructions [here](https://pytorch.org/get-started/locally/))
-5. Install other dependencies.
-  ```
-    pip install -r requirements.txt
-  ```
-## Checkpoints
-- We use checkpoint of SAM in [`vit_b`](https://github.com/facebookresearch/segment-anything) version.
-- The trained SAMUS can be downloaded [here](https://drive.google.com/file/d/1nQjMAvbPeolNpCxQyU_HTiOiB5704pkH/view?usp=sharing).
+```bash
+git clone https://github.com/eve123xy/autosamus-uda.git
+cd autosamus-uda
 
-## Data
-- US30K consists of seven publicly-available datasets, including [TN3K]( https://github.com/haifangong/TRFE-Net-for-thyroid-nodule-segmentation), [DDTI]( https://github.com/haifangong/TRFE-Net-for-thyroid-nodule-segmentation), [TG3K](https://github.com/haifangong/TRFE-Net-for-thyroid-nodule-segmentation), [BUSI](https://scholar.cu.edu.eg/?q=afahmy/pages/dataset), [UDIAT](http://www2.docm.mmu.ac.uk/STAFF/M.Yap/dataset.php), [CAMUS](http://camus.creatis.insa-lyon.fr/challenge/), and [HMC-QU](https://aistudio.baidu.com/aistudio/datasetdetail/102406).
-- The preprocessed US30K can be downloaded [here](https://drive.google.com/file/d/13MUXQIyCXqNscIKTLRIEHKtpak6MJby_/view?usp=sharing).
-- All images were saved in PNG format. No special pre-processed methods are used in data preparation.
-- We have provided some examples to help you organize your data. Please refer to the file folder [example_of_required_dataset_format](https://github.com/xianlin7/SAMUS/tree/main/example_of_required_dataset_format).\
-  Specifically, each line in train/val.txt should be formatted as follows:
-  ```
-    <class ID>/<dataset file folder name>/<image file name>
-  ```
-- The relevant information of your data should be set in [./utils/config.py](https://github.com/xianlin7/SAMUS/blob/main/utils/config.py) 
+conda create -n autosamus python=3.9 -y
+conda activate autosamus
+
+# install PyTorch first, for example CUDA 11.8:
+pip install torch==2.0.1 torchvision==0.15.2 --index-url https://download.pytorch.org/whl/cu118
+pip install -r requirements.txt
+```
+
+**Pretrained weights**
+
+* TransUNet ImageNet weights `R50+ViT-B_16.npz`, from the [TransUNet repo](https://github.com/Beckschen/TransUNet)
+* SAMUS / AutoSAMUS checkpoint, from the [SAMUS repo](https://github.com/xianlin7/SAMUS)
 
 ## Training
-Once you have the data ready, you can start training the model.
-```
-cd "/home/...  .../SAMUS/"
-python train.py --modelname SAMUS --task <your dataset config name>
-```
-## Testing
-Do not forget to set the load_path in [./utils/config.py](https://github.com/xianlin7/SAMUS/blob/main/utils/config.py) before testing.
-```
-python test.py --modelname SAMUS --task <your dataset config name>
-```
 
-## AutoSAMUS on Breast Ultrasound Datasets
+**Source only baseline**
 
-Train AutoSAMUS (prompt-free variant) on 5 breast ultrasound datasets: BUSI, BUSBRA, BUS, BUS\_UC, BUS\_UCLM.
-
-### 1. Preprocess Data
-
-Convert breast datasets from UltraSAM COCO format to SAMUS format (256x256 grayscale):
-
-```bash
-python scripts/preprocess_breast_for_samus.py \
-    --ultrasam-data ../UltraSam/UltraSAM_DATA \
-    --save-dir SAMUS_DATA
-```
-
-This creates `SAMUS_DATA/` with split files in `MainPatient/` (2705 train, 678 val).
-
-### 2. Download Pretrained SAMUS Checkpoint
-
-```bash
-mkdir -p checkpoints
-pip install gdown
-gdown 1nQjMAvbPeolNpCxQyU_HTiOiB5704pkH -O checkpoints/samus_pretrained.pth
-```
-
-### 3. Train
-
-**Train on all 5 breast datasets combined:**
 ```bash
 python train.py \
-    --modelname AutoSAMUS \
-    --task AllBreast \
-    --batch_size 8 \
-    --base_lr 0.0005 \
-    --warmup True --warmup_period 250 \
-    -keep_log True
+    --source_root data/BUSI \
+    --target_root data/BUSBRA \
+    --pretrained_path weights/R50+ViT-B_16.npz \
+    --output_dir runs/busi_to_busbra_baseline
 ```
 
-**Train on a single dataset:**
+**Full adaptation**
+
 ```bash
-# Available tasks: BreastBUSI, BreastBUSBRA, BreastBUS, BreastBUS_UC, BreastBUS_UCLM
 python train.py \
-    --modelname AutoSAMUS \
-    --task BreastBUSI \
-    --batch_size 8 \
-    --base_lr 0.0001 \
-    --warmup True --warmup_period 250 \
-    -keep_log True
+    --source_root data/BUSI \
+    --target_root data/BUSBRA \
+    --pretrained_path weights/R50+ViT-B_16.npz \
+    --output_dir runs/busi_to_busbra_full \
+    --pseudo_autosamus_enable --autosamus_ckpt weights/autosamus.pth \
+    --enable_fda --enable_freq_noise --enable_dlast \
+    --use_amp
 ```
 
-**SLURM (NYU Greene HPC):**
-```bash
-sbatch scripts/sbatch_train_autosamus_allbreast.sh
+Run `python train.py --help` to see every option, including all loss weights.
+
+**Evaluation metrics:** Dice, IoU, precision, recall, specificity and accuracy on the target validation split, reported every `--eval_every` steps.
+
+## Repository Structure
+
+```
+.
+├── train.py               # main UDA training script
+├── dlast_models.py        # DLaST content and style disentanglement module
+├── fda.py                 # Fourier Domain Adaptation utilities
+├── losses.py              # segmentation losses
+├── datasets/              # dataset loaders
+├── networks/              # TransUNet (ViT + ResNet hybrid) backbone
+├── models/                # SAM, SAMUS and AutoSAMUS model code
+├── utils/                 # config, metrics, evaluation, visualization
+└── requirements.txt
 ```
 
-Checkpoints are saved to `checkpoints/AllBreast/` (or `checkpoints/Breast<DATASET>/` for per-dataset).
+## Acknowledgements
 
-### 4. Evaluate
+This project builds on the following open source work. Their code keeps its original licenses.
 
-```bash
-python scripts/eval_autosamus_breast.py \
-    --checkpoint checkpoints/AllBreast/AutoSAMUS_best.pth \
-    --data-root SAMUS_DATA \
-    --eval-datasets BUSI BUSBRA BUS BUS_UC BUS_UCLM \
-    --save-json result/AllBreast/eval_results.json
-```
+* [Segment Anything](https://github.com/facebookresearch/segment-anything) by Meta AI
+* [SAMUS](https://github.com/xianlin7/SAMUS) by Lin et al.
+* [TransUNet](https://github.com/Beckschen/TransUNet) by Chen et al.
+* [FDA: Fourier Domain Adaptation](https://github.com/YanchaoYang/FDA) by Yang and Soatto
 
-Reports per-dataset and combined metrics: Dice, IoU, HD95, ASD, Precision, Recall, Specificity, Accuracy.
+## Author
 
-**SLURM:**
-```bash
-sbatch scripts/sbatch_eval_autosamus.sh checkpoints/AllBreast/AutoSAMUS_best.pth
-```
-
-## Citation
-If our SAMUS is helpful to you, please consider citing:
-```
-@misc{lin2023samus,
-      title={SAMUS: Adapting Segment Anything Model for Clinically-Friendly and Generalizable Ultrasound Image Segmentation}, 
-      author={Xian Lin and Yangyang Xiang and Li Zhang and Xin Yang and Zengqiang Yan and Li Yu},
-      year={2023},
-      eprint={2309.06824},
-      archivePrefix={arXiv},
-      primaryClass={cs.CV}
-}
-```
+**Eve Li**, New York University · [GitHub](https://github.com/eve123xy) · [Website](https://eve123xy.github.io/eveli-website/)
